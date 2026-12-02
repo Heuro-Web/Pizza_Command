@@ -40,16 +40,17 @@ class CatalogScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Forno Rosso Pizzeria',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                        provider.selectedRestaurant?.name ?? 'Pizza Command',
+                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
                       ),
                       Text(
-                        'Base locale SQLite • Mode Hors Connexion',
-                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                        provider.selectedRestaurant?.address ??
+                            'Pizzeria artisanale • Commande rapide',
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
                       ),
                     ],
                   ),
@@ -57,15 +58,22 @@ class CatalogScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFFDCFCE7),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                    child: const Text(
-                      'SQLite Actif',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF15803D),
-                      ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.storefront, size: 15, color: Color(0xFF15803D)),
+                        SizedBox(width: 5),
+                        Text(
+                          'Ouvert',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF15803D),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -81,6 +89,39 @@ class CatalogScreen extends StatelessWidget {
             ],
           ),
         ),
+
+        // Sélecteur de restaurant (Multi-restaurants)
+        if (provider.restaurants.isNotEmpty)
+          SizedBox(
+            height: 46,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              itemCount: provider.restaurants.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final resto = provider.restaurants[index];
+                final isSelected = resto.id == provider.selectedRestaurant?.id;
+                return ChoiceChip(
+                  avatar: Icon(
+                    Icons.storefront,
+                    size: 16,
+                    color: isSelected ? Colors.white : const Color(0xFFC81E1E),
+                  ),
+                  label: Text(resto.name),
+                  selected: isSelected,
+                  onSelected: (_) => provider.selectRestaurant(resto),
+                  selectedColor: const Color(0xFF1C1917),
+                  labelStyle: TextStyle(
+                    color: isSelected ? Colors.white : Colors.black87,
+                    fontWeight: FontWeight.w700,
+                  ),
+                );
+              },
+            ),
+          ),
+
+        const SizedBox(height: 8),
 
         // Sélecteur horizontal des catégories de produits
         SizedBox(

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+
 import '../../data/models/order_models.dart';
 import '../../data/models/product_model.dart';
+import '../../data/models/user_restaurant_models.dart';
 import '../../data/repositories/pizzeria_repository.dart';
 
 class CartItem {
@@ -36,30 +38,41 @@ class PizzeriaProvider extends ChangeNotifier {
 
   PizzeriaProvider({required this.repository});
 
+  // --- État Client & Catalogue ---
+  List<RestaurantModel> _restaurants = [];
+  RestaurantModel? _selectedRestaurant;
+  List<CategoryModel> _restaurantCategories = [];
   List<ProductModel> _products = [];
+  List<SupplementOption> _supplements = [];
   List<OrderModel> _orders = [];
   final List<CartItem> _cart = [];
+
+  // --- État Restaurant (Gestion) ---
+  List<UserModel> _restaurantDrivers = [];
 
   String _selectedCategory = 'Toutes';
   String _searchQuery = '';
   OrderType _selectedOrderType = OrderType.dineIn;
   bool _isLoading = false;
 
-  List<ProductModel> get products => _products;
-  List<OrderModel> get orders => _orders;
+  List<RestaurantModel> get restaurants => List.unmodifiable(_restaurants);
+  RestaurantModel? get selectedRestaurant => _selectedRestaurant;
+  List<CategoryModel> get restaurantCategories => List.unmodifiable(_restaurantCategories);
+  List<ProductModel> get products => List.unmodifiable(_products);
+  List<SupplementOption> get supplements => List.unmodifiable(_supplements);
+  List<OrderModel> get orders => List.unmodifiable(_orders);
+  List<UserModel> get restaurantDrivers => List.unmodifiable(_restaurantDrivers);
+  List<UserModel> get availableDrivers =>
+      _restaurantDrivers.where((d) => d.isAvailable).toList();
   List<CartItem> get cart => List.unmodifiable(_cart);
   String get selectedCategory => _selectedCategory;
   String get searchQuery => _searchQuery;
   OrderType get selectedOrderType => _selectedOrderType;
   bool get isLoading => _isLoading;
 
-  List<String> get categories => const [
+  List<String> get categories => [
         'Toutes',
-        'Classiques',
-        'Crème & Fromage',
-        'Épicées',
-        'Végétariennes',
-        'Boissons & Desserts',
+        ..._restaurantCategories.map((c) => c.name),
       ];
 
   List<ProductModel> get filteredProducts {
@@ -85,16 +98,86 @@ class PizzeriaProvider extends ChangeNotifier {
   double get cartGrandTotal =>
       double.parse((cartSubtotal + deliveryFee).toStringAsFixed(2));
 
-  Future<void> initializeApp() async {
+  // ===========================================================================
+  // CHARGEMENT SELON LE PROFIL
+  // ===========================================================================
+
+  Future<void> initializeApp({int? clientUserId}) async {
     _isLoading = true;
     notifyListeners();
 
-    _products = await repository.getAllProducts();
-    _orders = await repository.getAllOrdersWithDetails();
+    _restaurants = await repository.getAllRestaurants();
+    if (_restaurants.isNotEmpty) {
+      _selectedRestaurant ??= _restaurants.first;
+      // S'assurer que le restaurant sélectionné existe toujours
+      final stillExists = _restaurants.any((r) => r.id == _selectedRestaurant?.id);
+      if (!stillExists) {
+        _selectedRestaurant = _restaurants.first;
+      }
+      await _loadCatalogForRestaurant(_selectedRestaurant!.id!);
+    } else {
+      _restaurantCategories = [];
+      _products = [];
+      _supplements = [];
+    }
+
+    _orders = await repository.getAllOrdersWithDetails(clientUserId: clientUserId);
 
     _isLoading = false;
     notifyListeners();
   }
+
+  Future<void> _loadCatalogForRestaurant(int restaurantId) async {
+    _restaurantCategories = await repository.getCategoriesByRestaurant(restaurantId);
+    _products = await repository.getAllProducts(restaurantId: restaurantId);
+    _supplements = await repository.getSupplementsByRestaurant(restaurantId);
+  }
+
+  Future<void> selectRestaurant(RestaurantModel restaurant) async {
+    if (restaurant.id == null || _selectedRestaurant?.id == restaurant.id) return;
+    _selectedRestaurant = restaurant;
+    _selectedCategory = 'Toutes';
+    _searchQuery = '';
+    _cart.clear();
+    _isLoading = true;
+    notifyListeners();
+
+    await _loadCatalogForRestaurant(restaurant.id!);
+
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> refreshClientOrders(int? clientUserId) async {
+    _orders = await repository.getAllOrdersWithDetails(clientUserId: clientUserId);
+    notifyListeners();
+  }
+
+  Future<void> loadRestaurantWorkspace(int restaurantId) async {
+    _isLoading = true;
+    notifyListeners();
+
+    await _loadCatalogForRestaurant(restaurantId);
+    _orders = await repository.getAllOrdersWithDetails(restaurantId: restaurantId);
+    _restaurantDrivers = await repository.getDriversByRestaurant(restaurantId);
+
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadDriverWorkspace(int driverUserId) async {
+    _isLoading = true;
+    notifyListeners();
+
+    _orders = await repository.getAllOrdersWithDetails(driverUserId: driverUserId);
+
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  // ===========================================================================
+  // FILTRES & PANIER CLIENT
+  // ===========================================================================
 
   void setCategory(String category) {
     _selectedCategory = category;
@@ -111,7 +194,6 @@ class PizzeriaProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Calcule le prix unitaire d'une pizza selon sa taille et ses suppléments
   double calculatePreviewTotal({
     required ProductModel product,
     required PizzaSizeOption size,
@@ -126,7 +208,6 @@ class PizzeriaProvider extends ChangeNotifier {
     return double.parse((unit * quantity).toStringAsFixed(2));
   }
 
-  /// Ajoute un produit personnalisé au panier ou incrémente sa quantité s'il est identique
   void addToCart({
     required ProductModel product,
     required PizzaSizeOption size,
@@ -171,14 +252,15 @@ class PizzeriaProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Valide la commande et l'enregistre hors connexion dans SQLite (orders, order_details, payments)
   Future<OrderModel?> submitOrder({
     required String customerName,
     required String tableOrAddress,
     required String phone,
     required String paymentMethod,
+    int? clientUserId,
   }) async {
     if (_cart.isEmpty) return null;
+    final restaurantId = _selectedRestaurant?.id ?? _cart.first.product.restaurantId;
 
     final now = DateTime.now();
     final orderNumber =
@@ -202,6 +284,8 @@ class PizzeriaProvider extends ChangeNotifier {
 
     final order = OrderModel(
       orderNumber: orderNumber,
+      restaurantId: restaurantId,
+      clientUserId: clientUserId,
       orderType: _selectedOrderType,
       status: OrderStatus.pending,
       customerName: customerName.trim().isEmpty ? 'Client Comptoir' : customerName.trim(),
@@ -227,22 +311,148 @@ class PizzeriaProvider extends ChangeNotifier {
     );
 
     _cart.clear();
-    _orders = await repository.getAllOrdersWithDetails();
+    _orders = await repository.getAllOrdersWithDetails(clientUserId: clientUserId);
     notifyListeners();
 
-    return _orders.first;
+    return _orders.isNotEmpty ? _orders.first : null;
   }
 
-  /// Fait progresser le statut d'une commande dans SQLite
-  Future<void> advanceOrderStatus(OrderModel order) async {
+  // ===========================================================================
+  // GESTION RESTAURANT : CATÉGORIES, PRODUITS, SUPPLÉMENTS, COMMANDES, LIVREURS
+  // ===========================================================================
+
+  Future<void> addCategory(int restaurantId, String name) async {
+    if (name.trim().isEmpty) return;
+    await repository.insertCategory(
+      CategoryModel(
+        restaurantId: restaurantId,
+        name: name.trim(),
+        sortOrder: _restaurantCategories.length,
+      ),
+    );
+    _restaurantCategories = await repository.getCategoriesByRestaurant(restaurantId);
+    notifyListeners();
+  }
+
+  Future<void> updateCategory(CategoryModel category, String newName) async {
+    if (category.id == null || newName.trim().isEmpty) return;
+    await repository.updateCategory(
+      CategoryModel(
+        id: category.id,
+        restaurantId: category.restaurantId,
+        name: newName.trim(),
+        sortOrder: category.sortOrder,
+      ),
+    );
+    await loadRestaurantWorkspace(category.restaurantId);
+  }
+
+  Future<void> deleteCategory(int restaurantId, int categoryId) async {
+    await repository.deleteCategory(categoryId);
+    await loadRestaurantWorkspace(restaurantId);
+  }
+
+  Future<void> saveProduct({
+    required ProductModel product,
+    required List<PizzaSizeOption> sizes,
+  }) async {
+    if (product.id == null) {
+      await repository.insertProductWithSizes(product, sizes);
+    } else {
+      await repository.updateProductWithSizes(product, sizes);
+    }
+    _products = await repository.getAllProducts(restaurantId: product.restaurantId);
+    notifyListeners();
+  }
+
+  Future<void> deleteProduct(int restaurantId, int productId) async {
+    await repository.deleteProduct(productId);
+    _products = await repository.getAllProducts(restaurantId: restaurantId);
+    notifyListeners();
+  }
+
+  Future<void> saveSupplement(SupplementOption supplement) async {
+    if (supplement.restaurantId == null) return;
+    if (supplement.dbId == null) {
+      await repository.insertSupplement(supplement);
+    } else {
+      await repository.updateSupplement(supplement);
+    }
+    _supplements = await repository.getSupplementsByRestaurant(supplement.restaurantId!);
+    notifyListeners();
+  }
+
+  Future<void> deleteSupplement(int restaurantId, int supplementDbId) async {
+    await repository.deleteSupplement(supplementDbId);
+    _supplements = await repository.getSupplementsByRestaurant(restaurantId);
+    notifyListeners();
+  }
+
+  Future<void> setOrderStatusForRestaurant(
+    OrderModel order,
+    OrderStatus newStatus,
+  ) async {
     if (order.id == null) return;
-    const allStatuses = OrderStatus.values;
-    final currentIndex = allStatuses.indexOf(order.status);
-    if (currentIndex < allStatuses.length - 1) {
-      final nextStatus = allStatuses[currentIndex + 1];
+    await repository.updateOrderStatus(order.id!, newStatus);
+    _orders = await repository.getAllOrdersWithDetails(restaurantId: order.restaurantId);
+    notifyListeners();
+  }
+
+  Future<void> advanceOrderStatus(OrderModel order, {bool isRestaurantView = true}) async {
+    if (order.id == null) return;
+    final flow = order.orderType == OrderType.delivery
+        ? const [
+            OrderStatus.pending,
+            OrderStatus.preparing,
+            OrderStatus.ready,
+            OrderStatus.delivering,
+            OrderStatus.delivered,
+          ]
+        : const [
+            OrderStatus.pending,
+            OrderStatus.preparing,
+            OrderStatus.ready,
+            OrderStatus.delivered,
+          ];
+    final currentIndex = flow.indexOf(order.status);
+    if (currentIndex >= 0 && currentIndex < flow.length - 1) {
+      final nextStatus = flow[currentIndex + 1];
       await repository.updateOrderStatus(order.id!, nextStatus);
-      _orders = await repository.getAllOrdersWithDetails();
+      _orders = isRestaurantView
+          ? await repository.getAllOrdersWithDetails(restaurantId: order.restaurantId)
+          : await repository.getAllOrdersWithDetails();
       notifyListeners();
     }
+  }
+
+  Future<void> assignDriver({
+    required OrderModel order,
+    required UserModel driver,
+    String notes = '',
+  }) async {
+    if (order.id == null || driver.id == null) return;
+    await repository.assignOrderToDriver(
+      orderId: order.id!,
+      restaurantId: order.restaurantId,
+      driverUserId: driver.id!,
+      notes: notes,
+    );
+    _orders = await repository.getAllOrdersWithDetails(restaurantId: order.restaurantId);
+    notifyListeners();
+  }
+
+  // ===========================================================================
+  // GESTION LIVREUR
+  // ===========================================================================
+
+  Future<void> updateDriverOrderStatus({
+    required OrderModel order,
+    required int driverUserId,
+    required OrderStatus newStatus,
+  }) async {
+    if (order.id == null) return;
+    await repository.updateOrderStatus(order.id!, newStatus);
+    _orders = await repository.getAllOrdersWithDetails(driverUserId: driverUserId);
+    notifyListeners();
   }
 }

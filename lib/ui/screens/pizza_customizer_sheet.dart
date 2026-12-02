@@ -15,9 +15,16 @@ class PizzaCustomizerSheet extends StatefulWidget {
 }
 
 class _PizzaCustomizerSheetState extends State<PizzaCustomizerSheet> {
-  PizzaSizeOption _selectedSize = PizzaSizeOption.allSizes[1]; // Moyenne 31cm par défaut
+  late PizzaSizeOption _selectedSize;
   final List<SupplementOption> _selectedSupplements = [];
   int _quantity = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    final sizes = widget.product.effectiveSizes;
+    _selectedSize = sizes.length > 1 ? sizes[1] : sizes.first;
+  }
 
   void _toggleSupplement(SupplementOption supp) {
     setState(() {
@@ -87,7 +94,7 @@ class _PizzaCustomizerSheetState extends State<PizzaCustomizerSheet> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: PizzaSizeOption.allSizes.map((size) {
+                children: widget.product.effectiveSizes.map((size) {
                   final isSelected = _selectedSize.code == size.code;
                   final priceForSize = widget.product.basePrice * size.priceMultiplier;
                   return ChoiceChip(
@@ -106,7 +113,10 @@ class _PizzaCustomizerSheetState extends State<PizzaCustomizerSheet> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              ...SupplementOption.catalog.map((supp) {
+              ...(provider.supplements.isNotEmpty
+                      ? provider.supplements.where((s) => s.isAvailable)
+                      : SupplementOption.catalog)
+                  .map((supp) {
                 final isChecked = _selectedSupplements.any((s) => s.id == supp.id);
                 return CheckboxListTile(
                   dense: true,

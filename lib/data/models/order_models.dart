@@ -20,9 +20,10 @@ enum OrderType {
 enum OrderStatus {
   pending('En attente'),
   preparing('En préparation'),
-  baking('Au four'),
   ready('Prête'),
-  completed('Terminée');
+  delivering('En livraison'),
+  delivered('Livrée'),
+  cancelled('Annulée');
 
   final String label;
   const OrderStatus(this.label);
@@ -31,6 +32,57 @@ enum OrderStatus {
     return OrderStatus.values.firstWhere(
       (e) => e.label == value || e.name == value,
       orElse: () => OrderStatus.pending,
+    );
+  }
+}
+
+class DeliveryAssignmentModel {
+  final int? id;
+  final int orderId;
+  final int restaurantId;
+  final int driverUserId;
+  final String? driverName;
+  final String assignedAt;
+  final String? pickedUpAt;
+  final String? deliveredAt;
+  final String notes;
+
+  const DeliveryAssignmentModel({
+    this.id,
+    required this.orderId,
+    required this.restaurantId,
+    required this.driverUserId,
+    this.driverName,
+    required this.assignedAt,
+    this.pickedUpAt,
+    this.deliveredAt,
+    this.notes = '',
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id != null) 'id': id,
+      'order_id': orderId,
+      'restaurant_id': restaurantId,
+      'driver_user_id': driverUserId,
+      'assigned_at': assignedAt,
+      'picked_up_at': pickedUpAt,
+      'delivered_at': deliveredAt,
+      'notes': notes,
+    };
+  }
+
+  factory DeliveryAssignmentModel.fromMap(Map<String, dynamic> map) {
+    return DeliveryAssignmentModel(
+      id: map['id'] as int?,
+      orderId: map['order_id'] as int,
+      restaurantId: map['restaurant_id'] as int,
+      driverUserId: map['driver_user_id'] as int,
+      driverName: map['driver_name'] as String?,
+      assignedAt: map['assigned_at'] as String,
+      pickedUpAt: map['picked_up_at'] as String?,
+      deliveredAt: map['delivered_at'] as String?,
+      notes: map['notes'] as String? ?? '',
     );
   }
 }
@@ -146,6 +198,8 @@ class PaymentModel {
 class OrderModel {
   final int? id;
   final String orderNumber;
+  final int restaurantId;
+  final int? clientUserId;
   final OrderType orderType;
   final OrderStatus status;
   final String customerName;
@@ -156,10 +210,13 @@ class OrderModel {
   final String createdAt;
   final List<OrderDetailModel> details;
   final PaymentModel? payment;
+  final DeliveryAssignmentModel? assignment;
 
   const OrderModel({
     this.id,
     required this.orderNumber,
+    this.restaurantId = 1,
+    this.clientUserId,
     required this.orderType,
     required this.status,
     required this.customerName,
@@ -170,12 +227,15 @@ class OrderModel {
     required this.createdAt,
     this.details = const [],
     this.payment,
+    this.assignment,
   });
 
   Map<String, dynamic> toMap() {
     return {
       if (id != null) 'id': id,
       'order_number': orderNumber,
+      'restaurant_id': restaurantId,
+      'client_user_id': clientUserId,
       'order_type': orderType.label,
       'status': status.label,
       'customer_name': customerName,
@@ -191,10 +251,13 @@ class OrderModel {
     Map<String, dynamic> map, {
     List<OrderDetailModel> details = const [],
     PaymentModel? payment,
+    DeliveryAssignmentModel? assignment,
   }) {
     return OrderModel(
       id: map['id'] as int?,
       orderNumber: map['order_number'] as String,
+      restaurantId: map['restaurant_id'] as int? ?? 1,
+      clientUserId: map['client_user_id'] as int?,
       orderType: OrderType.fromLabel(map['order_type'] as String),
       status: OrderStatus.fromLabel(map['status'] as String),
       customerName: map['customer_name'] as String,
@@ -205,6 +268,7 @@ class OrderModel {
       createdAt: map['created_at'] as String,
       details: details,
       payment: payment,
+      assignment: assignment,
     );
   }
 }

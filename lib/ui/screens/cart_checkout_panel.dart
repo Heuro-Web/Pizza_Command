@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/models/order_models.dart';
+import '../../logic/providers/auth_provider.dart';
 import '../../logic/providers/pizzeria_provider.dart';
 
 class CartCheckoutPanel extends StatefulWidget {
@@ -12,10 +13,22 @@ class CartCheckoutPanel extends StatefulWidget {
 }
 
 class _CartCheckoutPanelState extends State<CartCheckoutPanel> {
-  final _customerController = TextEditingController(text: 'Jean-Marc Kabongo');
+  final _customerController = TextEditingController();
   final _locationController = TextEditingController(text: 'Table 04');
-  final _phoneController = TextEditingController(text: '+243 997 643 592');
+  final _phoneController = TextEditingController();
   String _paymentMethod = 'Mobile Money';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final user = context.read<AuthProvider>().currentUser;
+      if (user != null) {
+        _customerController.text = user.fullName;
+        _phoneController.text = user.phone;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -26,18 +39,20 @@ class _CartCheckoutPanelState extends State<CartCheckoutPanel> {
   }
 
   Future<void> _handleCheckout(BuildContext context, PizzeriaProvider provider) async {
+    final clientUserId = context.read<AuthProvider>().currentUser?.id;
     final createdOrder = await provider.submitOrder(
       customerName: _customerController.text,
       tableOrAddress: _locationController.text,
       phone: _phoneController.text,
       paymentMethod: _paymentMethod,
+      clientUserId: clientUserId,
     );
 
     if (createdOrder != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Commande ${createdOrder.orderNumber} enregistrée dans SQLite (${createdOrder.totalAmount.toStringAsFixed(2)} €)',
+            'Commande ${createdOrder.orderNumber} confirmée (${createdOrder.totalAmount.toStringAsFixed(2)} €)',
           ),
           backgroundColor: const Color(0xFF15803D),
         ),
@@ -240,7 +255,7 @@ class _CartCheckoutPanelState extends State<CartCheckoutPanel> {
               onPressed: provider.cart.isEmpty
                   ? null
                   : () => _handleCheckout(context, provider),
-              child: const Text('Valider & Enregistrer dans SQLite'),
+              child: const Text('Valider la commande'),
             ),
           ),
         ],

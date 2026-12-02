@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/providers/auth_provider.dart';
 import '../../logic/providers/pizzeria_provider.dart';
 import '../screens/cart_checkout_panel.dart';
 import '../screens/catalog_screen.dart';
@@ -15,6 +16,15 @@ class ResponsiveShell extends StatefulWidget {
 
 class _ResponsiveShellState extends State<ResponsiveShell> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final user = context.read<AuthProvider>().currentUser;
+      context.read<PizzeriaProvider>().initializeApp(clientUserId: user?.id);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +68,19 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
                         label: const Text('Commandes'),
                       ),
                     ],
+                    trailing: Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: IconButton(
+                            tooltip: 'Se déconnecter',
+                            onPressed: () => context.read<AuthProvider>().logout(),
+                            icon: const Icon(Icons.logout),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   const VerticalDivider(width: 1),
                   Expanded(
@@ -85,6 +108,16 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         ];
 
         return Scaffold(
+          appBar: AppBar(
+            title: Text('Bonjour, ${context.watch<AuthProvider>().currentUser?.fullName ?? "Client"}'),
+            actions: [
+              IconButton(
+                tooltip: 'Se déconnecter',
+                onPressed: () => context.read<AuthProvider>().logout(),
+                icon: const Icon(Icons.logout),
+              ),
+            ],
+          ),
           body: SafeArea(child: screens[_currentIndex]),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _currentIndex,
@@ -108,10 +141,10 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
                 icon: Badge(
                   isLabelVisible: provider.orders.isNotEmpty,
                   label: Text('${provider.orders.length}'),
-                  child: const Icon(Icons.track_changes_outlined),
+                  child: const Icon(Icons.receipt_long_outlined),
                 ),
-                selectedIcon: const Icon(Icons.track_changes),
-                label: 'Suivi SQLite',
+                selectedIcon: const Icon(Icons.receipt_long),
+                label: 'Commandes',
               ),
             ],
           ),
